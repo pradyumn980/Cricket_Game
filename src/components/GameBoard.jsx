@@ -10,6 +10,7 @@ function GameBoard({
   gameStarted,
   gameOver,
   won,
+  mode = 'international',
   targetPlayer,
   guesses,
   attempts,
@@ -92,10 +93,11 @@ function GameBoard({
 
       {/* Search input */}
       <SearchPlayer
-        onPlayerSelect={onGuess}
-        gameStarted={gameStarted}
-        disabled={gameOver}
-      />
+  mode={mode}
+  onPlayerSelect={onGuess}
+  gameStarted={gameStarted}
+  disabled={gameOver}
+/>
 
       {/* Guess history */}
       <div className="mt-6">

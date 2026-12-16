@@ -8,6 +8,7 @@ import Stats from './components/Stats'
 import { getRandomPlayer, getDailyPlayer, comparePlayers } from './utils/gameLogic'
 
 function App() {
+  const [gameMode, setGameMode] = useState('international')
   const [activeTab, setActiveTab] = useState('play')
   const [targetPlayer, setTargetPlayer] = useState(null)
   const [gameStarted, setGameStarted] = useState(false)
@@ -68,14 +69,22 @@ function App() {
 
   // Get a new random target player (different each session/page refresh)
   const getNewTargetPlayer = () => {
-    const newTarget = getRandomPlayer()
-    setTargetPlayer(newTarget)
-    setScore(0)
+  const newTarget = getRandomPlayer(gameMode)
+
+  if (!newTarget) {
+    alert('No eligible players available.')
+    return false
   }
+
+  setTargetPlayer(newTarget)
+  setScore(0)
+
+  return true
+}
 
   // Start a new game
   const startNewGame = () => {
-    getNewTargetPlayer()
+    if (!getNewTargetPlayer()) return
     setGameStarted(true)
     setGameOver(false)
     setWon(false)
@@ -125,13 +134,15 @@ function App() {
     }
 
     // Compare with target player
-    const comparison = comparePlayers(guessedPlayer.id, targetPlayer.id)
-
+const comparison = comparePlayers(
+  guessedPlayer,
+  targetPlayer,
+  gameMode
+)
     // Calculate new score based on comparison
     let guessScore = 0
-
-    const comparisonKeys = Object.keys(comparison).filter((key) => key !== 'similarityScore')
-    const allCorrect = comparisonKeys.every((key) => comparison[key]?.status === 'correct')
+  const allCorrect =
+  guessedPlayer.id === targetPlayer.id
 
     if (allCorrect) {
       guessScore = 250
@@ -141,16 +152,20 @@ function App() {
       setScore(prev => prev + guessScore)
 
       setStats(prev => {
-        const totalGames = prev.totalGames + 1
-        const averageScore = ((prev.averageScore * prev.totalGames) + guessScore) / totalGames
-        return {
-          ...prev,
-          totalGames,
-          gamesWon: prev.gamesWon + 1,
-          averageScore,
-          streak: prev.streak + 1
-        }
-      })
+  const totalGames = prev.totalGames + 1
+
+  const averageScore =
+    ((prev.averageScore * prev.totalGames) +
+      guessScore) / totalGames
+
+  return {
+    ...prev,
+    totalGames,
+    gamesWon: prev.gamesWon,
+    averageScore,
+    streak: 0
+  }
+})
 
       const newScoreEntry = {
         id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
@@ -192,14 +207,29 @@ function App() {
     if (hintsRemaining <= 0 || !targetPlayer || !gameStarted || gameOver) return
 
     setHintsRemaining(prev => prev - 1)
-
+    if (!hintTypes.length) return
     // Generate hint based on target player
     const hintTypes = [
-      `The cricketer is from ${targetPlayer.country}`,
-      `He plays as a ${targetPlayer.role}`,
-      `He bats ${targetPlayer.battingStyle}`,
-      `He bowls ${targetPlayer.bowlingStyle || 'not at all'}`
-    ]
+  targetPlayer.country
+    ? `The cricketer is from ${targetPlayer.country}`
+    : null,
+
+  targetPlayer.role
+    ? `Playing role: ${targetPlayer.role}`
+    : null,
+
+  targetPlayer.battingStyle
+    ? `Batting style: ${targetPlayer.battingStyle}`
+    : null,
+
+  targetPlayer.bowlingStyle
+    ? `Bowling style: ${targetPlayer.bowlingStyle}`
+    : null,
+
+  gameMode === 'ipl' && targetPlayer.ipl?.matches != null
+    ? `IPL matches: ${targetPlayer.ipl.matches}`
+    : null
+].filter(Boolean)
 
     // Get unused hint
     const usedHints = 3 - hintsRemaining
@@ -280,6 +310,33 @@ function App() {
               Guess today's cricketer based on various statistics and hints.
               You have unlimited guesses to identify the player! Keep trying until you get it right.
             </p>
+            <div className="flex justify-center gap-3 mb-6">
+  <button
+    onClick={() => setGameMode('international')}
+    className={`px-5 py-3 rounded-lg border transition-all ${
+      gameMode === 'international'
+        ? 'bg-green-600 border-green-500 text-white'
+        : 'bg-gray-800 border-gray-700 text-gray-400'
+    }`}
+  >
+    🌍 International
+  </button>
+
+  <button
+    onClick={() => setGameMode('ipl')}
+    className={`px-5 py-3 rounded-lg border transition-all ${
+      gameMode === 'ipl'
+        ? 'bg-green-600 border-green-500 text-white'
+        : 'bg-gray-800 border-gray-700 text-gray-400'
+    }`}
+  >
+    🏏 IPL
+  </button>
+</div>
+<GameBoard
+  mode={gameMode}
+  // Keep all your existing props.
+/>
             <button
               onClick={startNewGame}
               className="px-8 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium text-lg"

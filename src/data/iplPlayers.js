@@ -1,21 +1,23 @@
-// src/data/iplPlayers.js
-// Loads the cricketers dataset from ipl_player_summary.csv and exposes the
-// players in the format used by the game logic and search components.
 
 import csvText from '../../ipl_player_summary.csv?raw'
 
 function parseCSV(text) {
-  const cleanText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const rows = []
   let row = []
   let field = ''
   let inQuotes = false
 
-  for (let i = 0; i < cleanText.length; i++) {
-    const char = cleanText[i]
+  text = text
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+
     if (inQuotes) {
       if (char === '"') {
-        if (cleanText[i + 1] === '"') {
+        if (text[i + 1] === '"') {
           field += '"'
           i++
         } else {
@@ -31,120 +33,168 @@ function parseCSV(text) {
       field = ''
     } else if (char === '\n') {
       row.push(field)
-      field = ''
       rows.push(row)
       row = []
+      field = ''
     } else {
       field += char
     }
   }
+
   if (field !== '' || row.length > 0) {
     row.push(field)
     rows.push(row)
   }
 
-  return rows.filter((r) => r.length > 0 && r.some((c) => (c || '').trim() !== ''))
+  return rows.filter(row =>
+    row.some(cell => cell.trim() !== '')
+  )
 }
 
-function slugify(name) {
-  return (name || '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+function toNumber(value) {
+  if (value == null || String(value).trim() === '') {
+    return null
+  }
+
+  const number = Number(value)
+
+  return Number.isFinite(number) ? number : null
 }
 
-function cellValue(headers, row, name) {
-  const idx = headers.indexOf(name)
-  if (idx < 0) return ''
-  return (row[idx] || '').trim()
-}
+function cleanText(value) {
+  const text = String(value ?? '').trim()
 
-function isTrue(value) {
-  return ['True', 'true', 'TRUE', '1', 'Yes', 'yes', 'Y'].includes((value || '').trim())
+  if (!text || /^(none|nan|null|nil|n\/a)$/i.test(text)) {
+    return null
+  }
+
+  return text
 }
 
 function normalizeBattingStyle(style) {
-  const raw = (style || '').trim()
-  if (!raw) return ''
-  const firstWord = raw.toLowerCase().split(/\s+/)[0]
-  const hand = firstWord === 'left' ? 'Left' : 'Right'
-  return `${hand} Hand`
+  const value = cleanText(style)?.toLowerCase()
+
+  if (!value) return null
+  if (value.startsWith('left')) return 'Left Hand'
+  if (value.startsWith('right')) return 'Right Hand'
+
+  return null
 }
 
 function normalizeBowlingStyle(style) {
-  const raw = (style || '').trim()
-  if (!raw) return ''
-  if (/^(none|nil|nan|n\/a)$/i.test(raw)) return ''
-  const words = raw.split(/\s+/).filter(Boolean)
-  return words
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
+  const value = cleanText(style)
+
+  if (!value) return null
+
+  return value
+    .replace(/offbreak/gi, 'Off Break')
+    .replace(/legbreak/gi, 'Leg Break')
+    .replace(/[-_]/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, char => char.toUpperCase())
 }
 
-function toPlayer(row, index, headers) {
-  const name = cellValue(headers, row, 'player_full_name') || cellValue(headers, row, 'player_name')
-  const id = `${slugify(name)}-${index + 1}`
-  const isOverseas = isTrue(cellValue(headers, row, 'is_overseas'))
-  const matchesSelected = Number(cellValue(headers, row, 'matches_selected')) || 0
-  const runsScored = Number(cellValue(headers, row, 'runs_scored')) || 0
-  const wicketsTaken = Number(cellValue(headers, row, 'wickets')) || 0
-  const primaryRole = cellValue(headers, row, 'primary_role') || 'Batter'
-  const batStyle = normalizeBattingStyle(cellValue(headers, row, 'bat_style'))
-  const bowlStyle = normalizeBowlingStyle(cellValue(headers, row, 'bowl_style'))
+function normalizeRole(role, isWicketkeeper) {
+  if (isWicketkeeper) return 'Wicketkeeper'
 
-  return {
-    id,
-    name,
-    country: isOverseas ? 'International' : 'India',
-    role: primaryRole,
-    battingStyle: batStyle,
-    bowlingStyle: bowlStyle,
-    dateOfBirth: null,
-    debutYear: null,
-    formats: [],
-    matches: { test: matchesSelected, odi: matchesSelected, t20i: matchesSelected },
-    runs: { test: 0, odi: runsScored, t20i: 0 },
-    wickets: { test: 0, odi: wicketsTaken, t20i: 0 },
-    image: '',
+  const value = String(role ?? '').toLowerCase()
+
+  if (value.includes('allround') ||
+      value.includes('all-round')) {
+    return 'All-rounder'
   }
+
+  if (value.includes('bowler')) return 'Bowler'
+
+  if (
+    value.includes('batter') ||
+    value.includes('batsman') ||
+    value.includes('finisher') ||
+    value.includes('opener') ||
+    value.includes('anchor')
+  ) {
+    return 'Batter'
+  }
+
+  return null
 }
 
-const parsed = parseCSV(csvText)
-const headers = parsed[0].map((h) => h.trim())
-const dataRows = parsed.slice(1).filter((r) => r.some((c) => (c || '').trim() !== ''))
-
-export const players = dataRows.map((row, index) => toPlayer(row, index, headers))
-
-export function findPlayerById(id) {
-  return players.find((p) => p.id === id)
+function isTrue(value) {
+  return ['true', '1', 'yes', 'y'].includes(
+    String(value).toLowerCase().trim()
+  )
 }
 
-export function findPlayerByName(name) {
-  const lower = (name || '').toLowerCase().trim()
-  if (!lower) return undefined
-  return players.find((p) => p.name.toLowerCase() === lower)
-}
+const [headers, ...rows] = parseCSV(csvText)
 
-export function getRandomPlayer() {
-  const randomIndex = Math.floor(Math.random() * players.length)
-  return players[randomIndex]
-}
+export const iplPlayers = rows
+  .map(row => {
+    const data = Object.fromEntries(
+      headers.map((header, index) => [
+        header.trim(),
+        row[index]?.trim() ?? ''
+      ])
+    )
 
-export function getDailyPlayer() {
-  const now = new Date()
-  const startOfYear = new Date(now.getFullYear(), 0, 0)
-  const dayOfYear = Math.floor((now - startOfYear) / (1000 * 60 * 60 * 24))
-  const index = dayOfYear % players.length
-  return players[index]
-}
+    const name =
+      data.player_full_name || data.player_name
 
-export function searchPlayers(query, limit = 5) {
-  const term = (query || '').toLowerCase().trim()
-  if (!term) return []
-  const startsWith = players.filter((p) => p.name.toLowerCase().startsWith(term))
-  const includes = players.filter((p) => p.name.toLowerCase().includes(term))
-  return startsWith.length > 0 ? startsWith : includes.slice(0, limit)
-}
+    const cricsheetId = data.cricsheet_id
 
-export default players
+    if (!name || !cricsheetId) return null
+
+    const overseasValue = data.is_overseas.toLowerCase()
+
+    return {
+      id: `cricsheet-${cricsheetId}`,
+      cricsheetId,
+      name,
+
+      aliases: [
+        data.player_name,
+        data.player_full_name
+      ].filter(Boolean),
+
+      country: ['false', '0', 'no', 'n'].includes(
+        overseasValue
+      ) ? 'India' : null,
+
+      role: normalizeRole(
+        data.primary_role,
+        isTrue(data.is_wicketkeeper)
+      ),
+
+      battingStyle: normalizeBattingStyle(
+        data.bat_style
+      ),
+
+      bowlingStyle: normalizeBowlingStyle(
+        data.bowl_style
+      ),
+
+      dateOfBirth: null,
+      debutYear: null,
+      formats: [],
+
+      // International statistics are unavailable.
+      matches: null,
+      runs: null,
+      wickets: null,
+
+      // IPL statistics are stored separately.
+      ipl: {
+        matches: toNumber(data.matches_selected),
+        runs: toNumber(data.runs_scored),
+        wickets: toNumber(data.wickets),
+        battingAverage: toNumber(data.batting_average),
+        strikeRate: toNumber(data.batting_strike_rate),
+        economy: toNumber(data.bowling_economy)
+      },
+
+      image: '',
+      source: 'ipl-csv'
+    }
+  })
+  .filter(Boolean)
+
+export default iplPlayers

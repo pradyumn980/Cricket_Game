@@ -1,211 +1,304 @@
-// src/utils/gameLogic.js
 
-import { players } from '../data/players.js'
+import {
+  players,
+  findPlayerById,
+  getEligibleTargets
+} from '../data/playerDatabase.js'
 
-/**
- * Find a player by ID in the dataset.
- * Returns undefined if not found.
- */
-export function findPlayerById(id) {
-  return players.find((p) => p.id === id)
+export { findPlayerById }
+
+export function getRandomPlayer(mode = 'international') {
+  const pool = getEligibleTargets(mode)
+
+  if (!pool.length) return null
+
+  return pool[Math.floor(Math.random() * pool.length)]
 }
 
-/**
- * Get a random player from the dataset.
- */
-export function getRandomPlayer() {
-  const randomIndex = Math.floor(Math.random() * players.length)
-  return players[randomIndex]
+export function getDailyPlayer(mode = 'international') {
+  const pool = getEligibleTargets(mode)
+
+  if (!pool.length) return null
+
+  const day = Math.floor(Date.now() / 86400000)
+
+  return pool[day % pool.length]
 }
 
-/**
- * Get a daily fixed player (same for all users per day).
- * Uses date-based seed so the same player is selected each day.
- */
-export function getDailyPlayer() {
-  // Use the day of year as seed to pick a player
-  const now = new Date()
-  const startOfYear = new Date(now.getFullYear(), 0, 0)
-  const dayOfYear = Math.floor(
-    (now - startOfYear) / (1000 * 60 * 60 * 24)
+function isMissing(value) {
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (typeof value === 'number' && !Number.isFinite(value))
   )
-  const index = dayOfYear % players.length
-  return players[index]
 }
 
-/**
- * Determine if a guess player matches the target in a categorical attribute.
- * Returns { status: 'correct' | 'close' | 'incorrect', value: string }
- */
-function compareCategorical(guessValue, targetValue) {
-  if (guessValue === targetValue) return { status: 'correct', value: guessValue || '' }
-  // Check for related/close values (e.g., batting hand, bowling style variants)
-  const guessLower = (guessValue || '').toLowerCase().trim()
-  const targetLower = (targetValue || '').toLowerCase().trim()
-
-  return { status: 'incorrect', value: guessValue || '' }
+function normalizeCategory(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
 }
 
-/**
- * Helper to safely extract primary runs (score) from a player object.
- */
-export function getPlayerRuns(player) {
-  if (!player) return 0
-  if (typeof player.runs === 'number') return player.runs
-  if (player.runs && typeof player.runs === 'object') {
-    return player.runs.odi ?? player.runs.test ?? player.runs.t20i ?? 0
-  }
-  return 0
-}
-
-/**
- * Helper to safely extract primary wickets from a player object.
- */
-export function getPlayerWickets(player) {
-  if (!player) return 0
-  if (typeof player.wickets === 'number') return player.wickets
-  if (player.wickets && typeof player.wickets === 'object') {
-    return player.wickets.odi ?? player.wickets.test ?? player.wickets.t20i ?? 0
-  }
-  return 0
-}
-
-/**
- * Compare a guessed player's attribute against the target player's attribute.
- * Returns an object with status and direction info for numerical attrs.
- * direction indicates whether the TARGET is higher or lower than the guess.
- */
-function compareNumerical(guessValue, targetValue, mode = 'standard') {
-  const gVal = Number(guessValue) || 0
-  const tVal = Number(targetValue) || 0
-  const diff = Math.abs(gVal - tVal)
-
-  if (diff === 0) return { status: 'correct', value: gVal, direction: null }
-
-  // Direction indicates whether the TARGET cricketer has a higher (more) or lower (less) value
-  const direction = tVal > gVal ? 'higher' : 'lower'
-
-  let status
-  if (mode === 'runs') {
-    // Relative thresholds for runs (score)
-    const rel = tVal > 0 ? diff / tVal : diff
-    if (rel <= 0.1 || diff <= 500) {
-      status = 'close'
-    } else if (rel <= 0.25 || diff <= 2000) {
-      status = 'moderate'
-    } else {
-      status = 'different'
-    }
-  } else if (mode === 'wickets') {
-    // Thresholds for wickets
-    if (diff <= 10) {
-      status = 'close'
-    } else if (diff <= 30) {
-      status = 'moderate'
-    } else {
-      status = 'different'
-    }
-  } else {
-    // Thresholds: 0-2 = close, 3-5 = moderate, >5 = far
-    if (diff <= 2) {
-      status = 'close'
-    } else if (diff <= 5) {
-      status = 'moderate'
-    } else {
-      status = 'different'
+function compareCategorical(guess, target) {
+  if (isMissing(guess) || isMissing(target)) {
+    return {
+      status: 'unknown',
+      value: guess ?? null,
+      direction: null
     }
   }
 
-  return { status, value: gVal, direction }
+  return {
+    status:
+      normalizeCategory(guess) === normalizeCategory(target)
+        ? 'correct'
+        : 'incorrect',
+
+    value: guess,
+    direction: null
+  }
 }
 
-/**
- * Main comparison function.
- * Takes guess player ID (or object) and target player ID (or object).
- * Returns structured comparison result.
- */
-export function comparePlayers(guessIdOrObj, targetIdOrObj) {
-  let guess = guessIdOrObj
-  let target = targetIdOrObj
+function compareNumerical(guess, target, type = 'standard') {
+  if (isMissing(guess) || isMissing(target)) {
+    return {
+      status: 'unknown',
+      value: guess ?? null,
+      direction: null
+    }
+  }
 
-  // Resolve to player objects if strings/IDs provided
-  if (typeof guess === 'string') {
-    guess = findPlayerById(guess)
+  const g = Number(guess)
+  const t = Number(target)
+
+  if (!Number.isFinite(g) || !Number.isFinite(t)) {
+    return {
+      status: 'unknown',
+      value: null,
+      direction: null
+    }
   }
-  if (typeof target === 'string') {
-    target = findPlayerById(target)
+
+  const difference = Math.abs(g - t)
+
+  if (difference === 0) {
+    return {
+      status: 'correct',
+      value: g,
+      direction: null
+    }
   }
+
+  const direction = t > g ? 'higher' : 'lower'
+
+  const thresholds = {
+    standard: [2, 5],
+    matches: [10, 30],
+    runs: [500, 2000],
+    wickets: [10, 30]
+  }
+
+  const [close, moderate] =
+    thresholds[type] || thresholds.standard
+
+  let status = 'different'
+
+  if (difference <= close) {
+    status = 'close'
+  } else if (difference <= moderate) {
+    status = 'moderate'
+  }
+
+  return { status, value: g, direction }
+}
+
+function calculateAge(dateString) {
+  if (!dateString) return null
+
+  const birthDate = new Date(dateString)
+
+  if (Number.isNaN(birthDate.getTime())) return null
+
+  const today = new Date()
+
+  let age =
+    today.getFullYear() - birthDate.getFullYear()
+
+  const month =
+    today.getMonth() - birthDate.getMonth()
+
+  if (
+    month < 0 ||
+    (month === 0 &&
+      today.getDate() < birthDate.getDate())
+  ) {
+    age--
+  }
+
+  return age >= 0 ? age : null
+}
+
+function sumStats(stats) {
+  if (isMissing(stats)) return null
+
+  if (typeof stats === 'number') {
+    return stats
+  }
+
+  const values = ['test', 'odi', 't20i'].map(
+    format => stats[format]
+  )
+
+  // Do not present a partial total as a career total.
+  if (values.some(value =>
+    isMissing(value) || !Number.isFinite(Number(value))
+  )) {
+    return null
+  }
+
+  return values.reduce(
+    (total, value) => total + Number(value),
+    0
+  )
+}
+
+export function getPlayerRuns(
+  player,
+  mode = 'international'
+) {
+  if (!player) return null
+
+  return mode === 'ipl'
+    ? player.ipl?.runs ?? null
+    : sumStats(player.runs)
+}
+
+export function getPlayerWickets(
+  player,
+  mode = 'international'
+) {
+  if (!player) return null
+
+  return mode === 'ipl'
+    ? player.ipl?.wickets ?? null
+    : sumStats(player.wickets)
+}
+
+export function getPlayerMatches(
+  player,
+  mode = 'international'
+) {
+  if (!player) return null
+
+  return mode === 'ipl'
+    ? player.ipl?.matches ?? null
+    : sumStats(player.matches)
+}
+
+function calculateSimilarityScore(comparison) {
+  const weights = {
+    correct: 1,
+    close: 0.6,
+    moderate: 0.3,
+    incorrect: 0,
+    different: 0
+  }
+
+  const validAttributes = Object.values(comparison)
+    .filter(attribute => attribute.status !== 'unknown')
+
+  if (!validAttributes.length) return 0
+
+  const total = validAttributes.reduce(
+    (sum, attribute) =>
+      sum + (weights[attribute.status] ?? 0),
+    0
+  )
+
+  return Math.round(
+    (total / validAttributes.length) * 100
+  )
+}
+
+export function comparePlayers(
+  guessIdOrObj,
+  targetIdOrObj,
+  mode = 'international'
+) {
+  const guess = typeof guessIdOrObj === 'string'
+    ? findPlayerById(guessIdOrObj)
+    : guessIdOrObj
+
+  const target = typeof targetIdOrObj === 'string'
+    ? findPlayerById(targetIdOrObj)
+    : targetIdOrObj
 
   if (!guess || !target) {
-    throw new Error('Invalid player ID(s) provided')
+    throw new Error('Invalid player')
   }
 
   const result = {
-    country: compareCategorical(guess.country, target.country),
-    role: compareCategorical(guess.role, target.role),
-    battingStyle: compareCategorical(guess.battingStyle, target.battingStyle),
-    bowlingStyle: compareCategorical(guess.bowlingStyle, target.bowlingStyle),
-    age: compareNumerical(guess.dateOfBirth ? calculateAge(guess.dateOfBirth) : 0, target.dateOfBirth ? calculateAge(target.dateOfBirth) : 0, 'standard'),
-    debutYear: compareNumerical(guess.debutYear || 0, target.debutYear || 0, 'standard'),
-    matches: compareNumerical(guess.matches?.test ?? guess.matches?.odi ?? 0, target.matches?.test ?? target.matches?.odi ?? 0, 'runs'),
-    runs: compareNumerical(getPlayerRuns(guess), getPlayerRuns(target), 'runs'), // primary runs (score)
-    wickets: compareNumerical(getPlayerWickets(guess), getPlayerWickets(target), 'wickets'), // primary wickets
-    similarityScore: 0, // will be calculated below
+    country: compareCategorical(
+      guess.country,
+      target.country
+    ),
+
+    role: compareCategorical(
+      guess.role,
+      target.role
+    ),
+
+    battingStyle: compareCategorical(
+      guess.battingStyle,
+      target.battingStyle
+    ),
+
+    bowlingStyle: compareCategorical(
+      guess.bowlingStyle,
+      target.bowlingStyle
+    ),
+
+    age: compareNumerical(
+      calculateAge(guess.dateOfBirth),
+      calculateAge(target.dateOfBirth)
+    ),
+
+    debutYear: compareNumerical(
+      mode === 'ipl' ? null : guess.debutYear,
+      mode === 'ipl' ? null : target.debutYear
+    ),
+
+    matches: compareNumerical(
+      getPlayerMatches(guess, mode),
+      getPlayerMatches(target, mode),
+      'matches'
+    ),
+
+    runs: compareNumerical(
+      getPlayerRuns(guess, mode),
+      getPlayerRuns(target, mode),
+      'runs'
+    ),
+
+    wickets: compareNumerical(
+      getPlayerWickets(guess, mode),
+      getPlayerWickets(target, mode),
+      'wickets'
+    )
   }
 
-  // Calculate similarity score (0-100)
-  result.similarityScore = calculateSimilarityScore(result)
+  result.similarityScore =
+    guess.id === target.id
+      ? 100
+      : Math.min(99, calculateSimilarityScore(result))
 
   return result
 }
 
-/**
- * Calculate approximate age from dateOfBirth string (YYYY-MM-DD).
- */
-function calculateAge(dateString) {
-  if (!dateString) return 0
-  const birthDate = new Date(dateString)
-  const today = new Date()
-  let age = today.getFullYear() - birthDate.getFullYear()
-  const month = today.getMonth() - birthDate.getMonth()
-  if (month < 0 || (month === 0 && today.getDate() < birthDate.getDate())) {
-    age--
-  }
-  return age
+export default {
+  comparePlayers,
+  findPlayerById,
+  getRandomPlayer,
+  getDailyPlayer
 }
-
-/**
- * Calculate overall similarity score from 0-100 based on comparison results.
- */
-function calculateSimilarityScore(comparison) {
-  let totalScore = 0
-  let count = 0
-
-  // Helper to add points based on status
-  const addPoints = (status) => {
-    count++
-    if (status.status === 'correct') totalScore += 25
-    else if (status.status === 'close') totalScore += 15
-    else if (status.status === 'moderate') totalScore += 8
-    else if (status.status === 'incorrect' || status.status === 'different') totalScore += 2
-  }
-
-  // Categorical attributes
-  addPoints(comparison.country)
-  addPoints(comparison.role)
-  addPoints(comparison.battingStyle)
-  addPoints(comparison.bowlingStyle)
-
-  // Numerical attributes
-  addPoints(comparison.age)
-  addPoints(comparison.debutYear)
-  addPoints(comparison.matches)
-  addPoints(comparison.runs)
-  addPoints(comparison.wickets)
-
-  // Normalize to 0-100 scale (max possible if all 9 are correct = 9*25 = 225, but we cap at 100)
-  const rawScore = (totalScore / (count * 25)) * 100
-  return Math.round(rawScore)
-}
-
-export default { comparePlayers, findPlayerById, getRandomPlayer, getDailyPlayer }

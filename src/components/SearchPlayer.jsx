@@ -1,7 +1,9 @@
 // src/components/SearchPlayer.jsx
 import React, { useState, useEffect, useRef } from 'react'
-import { players } from '../data/players'
-
+import {
+  searchPlayers,
+  getPlayersByMode
+} from '../data/playerDatabase.js'
 const MAX_SUGGESTIONS = 6
 
 function SearchPlayer({ onPlayerSelect, gameStarted, disabled }) {
@@ -55,22 +57,20 @@ function SearchPlayer({ onPlayerSelect, gameStarted, disabled }) {
   }
 
   const handleSubmit = (e) => {
-    if (e) {
-      e.preventDefault()
-    }
-    const trimmed = searchTerm.trim()
-    if (!trimmed) return
+  e?.preventDefault()
 
-    const lower = trimmed.toLowerCase()
-    const selected =
-      filteredPlayers.find((p) => p.name && p.name.toLowerCase() === lower) ||
-      (filteredPlayers.length > 0 ? filteredPlayers[0] : null) ||
-      players.find((p) => p.name && p.name.toLowerCase() === lower)
+  if (!searchTerm.trim()) return
 
-    if (selected) {
-      handleSelect(selected)
-    }
+  const results = searchPlayers(
+    searchTerm,
+    MAX_SUGGESTIONS,
+    getPlayersByMode(mode)
+  )
+
+  if (results.length > 0) {
+    handleSelect(results[0])
   }
+}
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') {
