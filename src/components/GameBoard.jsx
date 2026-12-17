@@ -27,8 +27,8 @@ function GameBoard({
   const isUnlimited = maxAttempts === 9999
   const remainingAttempts = isUnlimited ? "∞" : maxAttempts - attempts
 
-  const targetRuns = getPlayerRuns(targetPlayer)
-  const targetWickets = getPlayerWickets(targetPlayer)
+  const targetRuns = getPlayerRuns(targetPlayer,mode)
+  const targetWickets = getPlayerWickets(targetPlayer,mode)
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-12">
@@ -137,11 +137,11 @@ function GameBoard({
             </div>
             <div>
               <span className="text-gray-400 block font-medium">Score (Runs)</span>
-              <span className="text-green-400 font-bold text-sm">{targetRuns.toLocaleString()}</span>
+              <span className="text-green-400 font-bold text-sm">{targetRuns != null ? targetRuns.toLocaleString() : '—'}</span>
             </div>
             <div>
               <span className="text-gray-400 block font-medium">Wickets</span>
-              <span className="text-green-400 font-bold text-sm">{targetWickets}</span>
+              <span className="text-green-400 font-bold text-sm">{targetWickets ?? '—'}</span>
             </div>
           </div>
 

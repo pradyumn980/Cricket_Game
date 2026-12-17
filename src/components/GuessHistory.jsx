@@ -2,7 +2,8 @@
 import React from 'react'
 import GuessRow from './GuessRow'
 
-function GuessHistory({ guesses }) {
+function GuessHistory({ guesses = [],
+  mode = 'international' }) {
   if (guesses.length === 0) {
     return (
       <div className="text-center py-6 text-gray-500">

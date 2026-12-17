@@ -196,6 +196,7 @@ export function getPlayerMatches(
     : sumStats(player.matches)
 }
 
+
 function calculateSimilarityScore(comparison) {
   const weights = {
     correct: 1,
@@ -206,20 +207,33 @@ function calculateSimilarityScore(comparison) {
   }
 
   const validAttributes = Object.values(comparison)
-    .filter(attribute => attribute.status !== 'unknown')
+    .filter(attribute =>
+      attribute &&
+      Object.prototype.hasOwnProperty.call(
+        weights,
+        attribute.status
+      )
+    )
 
-  if (!validAttributes.length) return 0
+  if (validAttributes.length === 0) {
+    return 0
+  }
 
   const total = validAttributes.reduce(
     (sum, attribute) =>
-      sum + (weights[attribute.status] ?? 0),
+      sum + weights[attribute.status],
     0
   )
 
-  return Math.round(
+  const score = Math.round(
     (total / validAttributes.length) * 100
   )
+
+  return Number.isFinite(score)
+    ? Math.max(0, Math.min(100, score))
+    : 0
 }
+
 
 export function comparePlayers(
   guessIdOrObj,

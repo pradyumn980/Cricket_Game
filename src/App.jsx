@@ -181,8 +181,14 @@ const comparison = comparePlayers(
       return
     }
 
-    guessScore = comparison.similarityScore
-    setScore(prev => prev + guessScore)
+    guessScore = Number.isFinite(comparison.similarityScore)
+  ? comparison.similarityScore
+  : 0
+
+setScore(prev => {
+  const previousScore = Number.isFinite(prev) ? prev : 0
+  return previousScore + guessScore
+})
     setAttempts(prev => prev + 1)
 
     setStats(prev => {
