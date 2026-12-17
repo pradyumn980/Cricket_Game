@@ -102,7 +102,8 @@ function GameBoard({
       {/* Guess history */}
       <div className="mt-6">
         <h3 className="text-lg font-semibold text-white mb-3">Guess History</h3>
-        <GuessHistory guesses={guesses} />
+        <GuessHistory guesses={guesses}
+  mode={mode} />
       </div>
 
       {/* Hint system */}
